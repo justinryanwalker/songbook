@@ -187,6 +187,43 @@
   .fp-row.chords button { color: var(--chord); font-weight: 700; }
   .fp-row button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 
+  /* ---------- tags ---------- */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+  .chip {
+    appearance: none; border: 1px solid var(--rule); background: var(--raised); color: var(--ink);
+    min-height: 40px; padding: 0 14px; border-radius: 20px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 15px; white-space: nowrap;
+  }
+  .chip small { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .chip[aria-pressed="true"] small { color: inherit; opacity: .8; }
+  .chip.quiet { background: none; border-style: dashed; color: var(--accent); }
+  .chip:active { transform: translateY(1px); }
+  #stags { margin: 12px 0 0; }
+  #stags .chip { min-height: 34px; padding: 0 12px; font-size: 14px; }
+  #list .tg { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+
+  .panel {
+    position: fixed; z-index: 16; left: 50%; transform: translateX(-50%);
+    top: calc(12px + env(safe-area-inset-top)); width: min(640px, calc(100vw - 24px));
+    max-height: calc(78vh - env(safe-area-inset-top)); overflow-y: auto; -webkit-overflow-scrolling: touch;
+    background: var(--raised); border: 1px solid var(--rule); border-radius: 16px;
+    padding: 12px 16px 16px; box-shadow: 0 18px 50px rgba(20, 30, 25, 0.26);
+  }
+  .panel .fp-head { position: sticky; top: -12px; background: var(--raised); padding: 4px 0 6px; z-index: 1; }
+  .panel form { display: flex; gap: 8px; margin-top: 10px; }
+  .panel input[type="text"] {
+    flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--rule); background: var(--bg); font-size: 17px;
+  }
+  .hint { color: var(--muted); font-size: 14px; margin: 2px 0 8px; }
+  #tmlist { list-style: none; margin: 0; padding: 0; }
+  #tmlist li { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+  #tmlist small { color: var(--muted); font-size: 13px; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+  #tmlist .btn { padding: 0 10px; }
+  #tmlist .btn.danger { color: #B3261E; }
+  :root[data-theme="dark"] #tmlist .btn.danger { color: #FF8A80; }
+
   #toast {
     position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: 12px;
@@ -225,6 +262,7 @@
       <button data-sort="artist" aria-pressed="false">Artist</button>
     </div>
   </div>
+  <div class="chips" id="filters" role="group" aria-label="Filter by tag"></div>
   <ol id="list"></ol>
   <div id="empty" hidden>
     <h2>Your songbook is empty</h2>
@@ -262,6 +300,7 @@
       <h2 id="stitle"></h2>
       <p id="sartist"></p>
       <p id="smeta"></p>
+      <div class="chips" id="stags"></div>
     </header>
     <div id="body"></div>
   </article>
@@ -278,6 +317,32 @@
     <div class="fp-label">Chords</div>
     <div class="fp-row chords" id="fpchord" role="group" aria-label="Chord font"></div>
   </div>
+</div>
+
+<div id="tagpanel" class="panel" hidden role="dialog" aria-labelledby="tptitle">
+  <div class="fp-head">
+    <h3 id="tptitle">Tags</h3>
+    <button class="btn ghost" id="tpdone">Done</button>
+  </div>
+  <p class="hint">Tap a tag to add it to this song or take it off.</p>
+  <div class="chips" id="tpchips"></div>
+  <form id="tpnew">
+    <input type="text" id="tpname" placeholder="New tag, like 🎃 or Pirate Weekend" maxlength="40" autocomplete="off" aria-label="New tag name">
+    <button class="btn" type="submit">Add tag</button>
+  </form>
+</div>
+
+<div id="tagmgr" class="panel" hidden role="dialog" aria-labelledby="tmtitle">
+  <div class="fp-head">
+    <h3 id="tmtitle">Edit tags</h3>
+    <button class="btn ghost" id="tmdone">Done</button>
+  </div>
+  <p class="hint">Type over a name to rename it. Use the arrows to change the order of the filter buttons.</p>
+  <ol id="tmlist"></ol>
+  <form id="tmnew">
+    <input type="text" id="tmname" placeholder="New tag for an event" maxlength="40" autocomplete="off" aria-label="New tag name">
+    <button class="btn" type="submit">Add tag</button>
+  </form>
 </div>
 
 <div id="menu" hidden role="menu"></div>
@@ -467,11 +532,92 @@ function songFromText(text, filename) {
     id, title, artist,
     key: meta.key || firstChord(items) || '',
     type: meta.x_ug_type || '',
-    text: String(text).replace(/^\s*\{\s*transpose\s*:[^}]*\}\s*\n?/gim, ''),
+    text: String(text).replace(/^\s*\{\s*(transpose|x_tags)\s*:[^}]*\}\s*\n?/gim, ''),
     transpose: parseInt(meta.transpose, 10) || 0,
     acc: 'auto',
     added: Date.now(),
+    tags: [],
+    // Tag names saved in a backup ({x_tags: 70s | DANCE!}); undefined when the file has none.
+    tagNames: 'x_tags' in meta ? meta.x_tags.split('|').map((x) => x.trim()).filter(Boolean) : undefined,
   };
+}
+
+/* ================= tags ================= */
+// Tag list, in filter-button order: [{ id, name, ssl? }]. `ssl` links a tag to an
+// attribute on Sabrina's Streamer Songlist, so renaming it keeps the link.
+let tags = JSON.parse(localStorage.getItem('songbook.tags') || '[]');
+const saveTags = () => localStorage.setItem('songbook.tags', JSON.stringify(tags));
+const tagById = (id) => tags.find((t) => t.id === id);
+const newTagId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const songTags = (s) => (s.tags || []).filter(tagById);
+const cleanTagName = (n) => String(n || '').replace(/[{}|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+function tagNamed(name, create) {
+  const n = cleanTagName(name);
+  if (!n) return null;
+  let t = tags.find((x) => x.name.toLowerCase() === n.toLowerCase());
+  if (!t && create) { t = { id: newTagId(), name: n }; tags.push(t); saveTags(); }
+  return t;
+}
+const filter = new Set();   // selected tag ids, plus 'untagged'
+
+/* ---- tags from Sabrina's Streamer Songlist (streamer-tags.json) ---- */
+let snapshot = null, sslIndex = null;
+const baseKey = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/&/g, ' and ').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+  .replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\b([a-z]{2,})ing\b/g, '$1in').trim();   // Chasin', Chasin and Chasing all match
+const titleKey = (s) => baseKey(s).replace(/^the /, '');
+const artistKey = (s) => baseKey(String(s || '').replace(/\b(feat\.?|ft\.|featuring)\s.*$/i, ''))
+  .replace(/^the /, '').replace(/ the$/, '');
+const STOPWORDS = new Set(['the', 'and', 'band', 'his', 'her', 'with', 'of', 'orchestra']);
+function artistsClose(a, b) {
+  if (!a || !b || a.includes(b) || b.includes(a)) return true;
+  const wb = new Set(b.split(' '));
+  return a.split(' ').some((w) => w.length > 2 && !STOPWORDS.has(w) && wb.has(w));
+}
+async function loadSnapshot() {
+  try {
+    const r = await fetch('streamer-tags.json', { cache: 'no-cache' });
+    if (r.ok) snapshot = await r.json();
+  } catch (e) { /* offline with nothing cached: tags still work, just no songlist matching */ }
+  if (!snapshot || !Array.isArray(snapshot.songs)) { snapshot = null; return; }
+  sslIndex = new Map();
+  for (const [t, a, ix] of snapshot.songs) {
+    const k = titleKey(t);
+    if (!sslIndex.has(k)) sslIndex.set(k, []);
+    sslIndex.get(k).push({ a: artistKey(a), ssl: [].concat(ix).map((i) => snapshot.tags[i] && snapshot.tags[i].ssl).filter(Boolean) });
+  }
+  // Each songlist attribute becomes a tag once. A tag she deleted stays deleted.
+  const gone = new Set(settings.sslGone || []);
+  let added = false;
+  for (const st of snapshot.tags) {
+    if (tags.some((t) => t.ssl === st.ssl) || gone.has(st.ssl)) continue;
+    const same = tags.find((t) => !t.ssl && t.name.toLowerCase() === st.name.toLowerCase());
+    if (same) same.ssl = st.ssl; else tags.push({ id: newTagId(), name: st.name, ssl: st.ssl });
+    added = true;
+  }
+  if (added) saveTags();
+}
+function streamerMatch(s) {
+  const cands = sslIndex && sslIndex.get(titleKey(s.title));
+  if (!cands) return null;
+  const a = artistKey(s.artist);
+  return cands.find((c) => c.a === a) || cands.find((c) => artistsClose(a, c.a)) || null;
+}
+// Adds the songlist's tags for this song, once per snapshot. Only tags the song
+// hasn't been given before are added, so a tag she took off stays off.
+function applyStreamerTags(s) {
+  if (!snapshot || s.sslChecked === snapshot.version) return false;
+  const m = streamerMatch(s);
+  const before = new Set(s.sslTags || []);
+  s.tags = s.tags || [];
+  if (m) for (const ssl of m.ssl) {
+    if (before.has(ssl)) continue;
+    const t = tags.find((x) => x.ssl === ssl);
+    if (t && !s.tags.includes(t.id)) s.tags.push(t.id);
+  }
+  s.sslTags = [...new Set([...before, ...(m ? m.ssl : [])])];
+  s.sslChecked = snapshot.version;
+  return true;
 }
 
 /* ================= zip read / write ================= */
@@ -531,33 +677,76 @@ function makeZip(files) {
 
 /* ================= import / export ================= */
 const SONG_EXT = /\.(cho|chopro|chordpro|crd|pro|txt)$/i;
+const TAGS_FILE = 'songbook-tags.json';
+// A backup's tag list keeps empty tags and their order.
+function restoreTagList(text) {
+  let list;
+  try { list = JSON.parse(text); } catch (e) { return; }
+  if (!Array.isArray(list)) return;
+  // The backup's names and order win; tags only on this iPad go after them.
+  const ordered = [];
+  for (const x of list) {
+    const name = cleanTagName(x && x.name);
+    if (!name || ordered.some((t) => t.name.toLowerCase() === name.toLowerCase())) continue;
+    let t = (x.ssl && tags.find((y) => y.ssl === x.ssl)) || tags.find((y) => y.name.toLowerCase() === name.toLowerCase());
+    if (t && ordered.includes(t)) t = null;
+    if (t) { t.name = name; if (x.ssl) t.ssl = x.ssl; }
+    else t = { id: newTagId(), name, ...(x.ssl ? { ssl: x.ssl } : {}) };
+    ordered.push(t);
+  }
+  for (const t of tags) {
+    if (!ordered.includes(t) && !ordered.some((o) => o.name.toLowerCase() === t.name.toLowerCase())) ordered.push(t);
+  }
+  tags = ordered;
+  saveTags();
+}
 async function importFiles(fileList) {
   const texts = [];
   for (const f of fileList) {
     try {
-      if (/\.zip$/i.test(f.name)) texts.push(...(await readZip(await f.arrayBuffer())).filter((e) => SONG_EXT.test(e.name)));
+      if (/\.zip$/i.test(f.name)) texts.push(...(await readZip(await f.arrayBuffer())).filter((e) => SONG_EXT.test(e.name) || e.name === TAGS_FILE));
       else if (SONG_EXT.test(f.name) || f.type.startsWith('text/')) texts.push({ name: f.name, text: await f.text() });
     } catch (e) { console.warn(f.name, e); }
   }
+  const tagList = texts.find((t) => t.name === TAGS_FILE);
+  if (tagList) restoreTagList(tagList.text);
   let added = 0, updated = 0;
   const batch = [];
   for (const { name, text } of texts) {
+    if (name === TAGS_FILE) continue;
     const s = songFromText(text, name);
     if (!s) continue;
-    const old = byId(s.id) || batch.find((b) => b.id === s.id);
-    if (old) { s.transpose = old.transpose; s.acc = old.acc; s.added = old.added; updated++; } else added++;
+    const old = batch.find((b) => b.id === s.id) || byId(s.id);
+    if (old) {
+      s.transpose = old.transpose; s.acc = old.acc; s.added = old.added;
+      s.tags = old.tags || []; s.sslTags = old.sslTags; s.sslChecked = old.sslChecked;
+      updated++;
+    } else added++;
+    if (s.tagNames) {
+      // From a Songbook backup: its tags win, and the songlist doesn't re-add ones she took off.
+      s.tags = s.tagNames.map((n) => tagNamed(n, true).id);
+      const m = streamerMatch(s);
+      s.sslTags = m ? m.ssl : [];
+      if (snapshot) s.sslChecked = snapshot.version;
+    }
+    delete s.tagNames;
+    applyStreamerTags(s);
     const i = batch.findIndex((b) => b.id === s.id);
     if (i >= 0) batch[i] = s; else batch.push(s);
   }
-  if (!batch.length) { toast('No songs found in that file. Choose a .zip or .cho file.'); return; }
+  if (!batch.length) {
+    if (tagList) { renderLibrary(); toast('Tags restored'); return; }
+    toast('No songs found in that file. Choose a .zip or .cho file.'); return;
+  }
   await dbPut(batch);
   await loadSongs();
   toast(`Imported ${added} new song${added === 1 ? '' : 's'}` + (updated ? `, updated ${updated}` : ''));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 }
 function songToFile(s) {
-  let text = s.text;
-  if (s.transpose) text = text.replace(/(\{\s*title\s*:[^}]*\}\s*\n)/i, `$1{transpose: ${s.transpose}}\n`);
+  const extra = `{x_tags: ${songTags(s).map((id) => tagById(id).name).join(' | ')}}\n` + (s.transpose ? `{transpose: ${s.transpose}}\n` : '');
+  const titleLine = /(\{\s*(?:title|t)\s*:[^}]*\}[ \t]*\r?\n)/i;
+  const text = titleLine.test(s.text) ? s.text.replace(titleLine, `$1${extra}`) : extra + s.text;
   const safe = (x) => String(x || '').replace(/[\\/:*?"<>|]+/g, '').trim();
   return { name: (s.artist ? safe(s.artist) + ' - ' : '') + safe(s.title) + '.cho', text };
 }
@@ -581,6 +770,7 @@ async function exportAll() {
     used.add(n.toLowerCase());
     return { name: n, text: f.text };
   });
+  files.push({ name: TAGS_FILE, text: JSON.stringify(tags.map((t) => ({ name: t.name, ...(t.ssl ? { ssl: t.ssl } : {}) })), null, 1) });
   await saveFile(makeZip(files), `Songbook backup ${new Date().toISOString().slice(0, 10)}.zip`);
 }
 
@@ -601,17 +791,27 @@ function renderLibrary() {
   $('tools').hidden = songs.length === 0;
   document.querySelectorAll('[data-sort]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sort === settings.sort)));
 
+  for (const f of [...filter]) if (f !== 'untagged' && !tagById(f)) filter.delete(f);
+  renderFilters();
   const byArtist = settings.sort === 'artist';
   const shown = songs
     .filter((s) => !q || (s.title + ' ' + s.artist).toLowerCase().includes(q))
+    .filter((s) => {
+      if (!filter.size) return true;
+      const st = songTags(s);
+      return st.some((id) => filter.has(id)) || (filter.has('untagged') && !st.length);
+    })
     .sort((a, b) => byArtist
       ? sortKey(a.artist).localeCompare(sortKey(b.artist)) || sortKey(a.title).localeCompare(sortKey(b.title))
       : sortKey(a.title).localeCompare(sortKey(b.title)) || sortKey(a.artist).localeCompare(sortKey(b.artist)));
 
+  if (songs.length && (q || filter.size)) $('count').textContent = `${shown.length} of ${songs.length} songs`;
   if (songs.length && !shown.length) {
     const li = document.createElement('li');
     li.className = 'none';
-    li.textContent = `No songs match “${$('search').value.trim()}”.`;
+    li.textContent = q
+      ? `No songs match “${$('search').value.trim()}”` + (filter.size ? ' with the tags you picked.' : '.')
+      : 'No songs have the tags you picked yet. Open a song and tap + Tags to add one.';
     list.appendChild(li);
     return;
   }
@@ -633,6 +833,8 @@ function renderLibrary() {
     a.appendChild(t);
     if (!byArtist && s.artist) { const ar = document.createElement('span'); ar.className = 'a'; ar.textContent = s.artist; a.appendChild(ar); }
     if (s.type && !/chord/i.test(s.type)) { const ty = document.createElement('span'); ty.className = 'a'; ty.textContent = s.type; a.appendChild(ty); }
+    const st = songTags(s);
+    if (st.length) { const tg = document.createElement('span'); tg.className = 'tg'; tg.textContent = st.map((id) => tagById(id).name).join('  ·  '); a.appendChild(tg); }
     const k = currentKey(s);
     if (k) { const ke = document.createElement('span'); ke.className = 'k'; ke.textContent = k; a.appendChild(ke); }
     li.appendChild(a);
@@ -640,6 +842,131 @@ function renderLibrary() {
   }
   list.appendChild(frag);
 }
+
+function chip(label, count, pressed, onclick, quiet) {
+  const b = document.createElement('button');
+  b.className = 'chip' + (quiet ? ' quiet' : '');
+  b.append(label);
+  if (count !== null && count !== undefined) { const c = document.createElement('small'); c.textContent = count; b.appendChild(c); }
+  if (pressed !== null) b.setAttribute('aria-pressed', String(pressed));
+  b.onclick = onclick;
+  return b;
+}
+// Filter buttons: tapping several shows songs with any of those tags.
+function renderFilters() {
+  const box = $('filters');
+  box.textContent = '';
+  box.hidden = songs.length === 0;
+  if (!songs.length) return;
+  const counts = new Map(); let untagged = 0;
+  for (const s of songs) {
+    const st = songTags(s);
+    if (!st.length) untagged++;
+    for (const id of st) counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  const toggle = (key) => () => { filter.has(key) ? filter.delete(key) : filter.add(key); renderLibrary(); };
+  for (const t of tags) box.appendChild(chip(t.name, counts.get(t.id) || 0, filter.has(t.id), toggle(t.id)));
+  box.appendChild(chip('Untagged', untagged, filter.has('untagged'), toggle('untagged')));
+  if (filter.size) box.appendChild(chip('Clear', null, null, () => { filter.clear(); renderLibrary(); }, true));
+  box.appendChild(chip('Edit tags', null, null, openTagManager, true));
+}
+
+/* ---- tag editor for one song ---- */
+function renderSongTags() {
+  const box = $('stags');
+  box.textContent = '';
+  for (const id of songTags(current)) box.appendChild(chip(tagById(id).name, null, null, openSongTags));
+  box.appendChild(chip(songTags(current).length ? 'Edit tags' : '+ Tags', null, null, openSongTags, true));
+}
+function fillSongTagPanel() {
+  const box = $('tpchips');
+  box.textContent = '';
+  for (const t of tags) {
+    const on = (current.tags || []).includes(t.id);
+    box.appendChild(chip(t.name, null, on, async () => {
+      current.tags = (current.tags || []).filter((id) => id !== t.id && tagById(id));
+      if (!on) current.tags.push(t.id);
+      await saveCurrent(); fillSongTagPanel(); renderSongTags();
+    }));
+  }
+  if (!tags.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'No tags yet. Add one below.'; box.appendChild(p); }
+}
+function openSongTags() {
+  setScrolling(false);
+  closePanels();
+  $('tptitle').textContent = 'Tags for ' + current.title;
+  fillSongTagPanel();
+  $('tagpanel').hidden = false;
+}
+$('tpnew').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const t = tagNamed($('tpname').value, true);
+  if (!t) return;
+  $('tpname').value = '';
+  if (!(current.tags || []).includes(t.id)) { current.tags = [...(current.tags || []), t.id]; await saveCurrent(); }
+  fillSongTagPanel(); renderSongTags();
+});
+$('tpdone').addEventListener('click', () => { $('tagpanel').hidden = true; });
+
+/* ---- tag manager: rename, reorder, add, delete ---- */
+function fillTagManager() {
+  const list = $('tmlist');
+  list.textContent = '';
+  const counts = new Map();
+  for (const s of songs) for (const id of songTags(s)) counts.set(id, (counts.get(id) || 0) + 1);
+  tags.forEach((t, i) => {
+    const li = document.createElement('li');
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.value = t.name; inp.maxLength = 40; inp.setAttribute('aria-label', 'Tag name');
+    inp.addEventListener('change', () => {
+      const n = cleanTagName(inp.value);
+      const clash = tags.find((x) => x !== t && x.name.toLowerCase() === n.toLowerCase());
+      if (!n || clash) { inp.value = t.name; toast(n ? `There’s already a tag called “${n}”.` : 'A tag needs a name.'); return; }
+      t.name = n; inp.value = n; saveTags(); renderLibrary();
+    });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
+    const c = document.createElement('small');
+    const n = counts.get(t.id) || 0;
+    c.textContent = n + (n === 1 ? ' song' : ' songs');
+    const move = (by, label, sym) => {
+      const b = document.createElement('button');
+      b.className = 'btn'; b.textContent = sym; b.setAttribute('aria-label', label + ' ' + t.name);
+      b.disabled = i + by < 0 || i + by >= tags.length;
+      b.onclick = () => { tags.splice(i, 1); tags.splice(i + by, 0, t); saveTags(); fillTagManager(); renderLibrary(); };
+      return b;
+    };
+    const del = document.createElement('button');
+    del.className = 'btn danger'; del.textContent = 'Delete'; del.setAttribute('aria-label', 'Delete ' + t.name);
+    del.onclick = async () => {
+      if (n && !confirm(`Delete the tag “${t.name}”? It comes off ${n} song${n === 1 ? '' : 's'}; the songs stay.`)) return;
+      tags = tags.filter((x) => x !== t); saveTags();
+      if (t.ssl) { settings.sslGone = [...new Set([...(settings.sslGone || []), t.ssl])]; saveSettings(); }
+      const changed = songs.filter((s) => (s.tags || []).includes(t.id));
+      changed.forEach((s) => { s.tags = s.tags.filter((id) => id !== t.id); });
+      if (changed.length) await dbPut(changed);
+      filter.delete(t.id);
+      fillTagManager(); renderLibrary(); toast(`Deleted “${t.name}”`);
+    };
+    li.append(inp, c, move(-1, 'Move up', '↑'), move(1, 'Move down', '↓'), del);
+    list.appendChild(li);
+  });
+}
+function openTagManager() {
+  closeMenu(); closePanels();
+  fillTagManager();
+  $('tagmgr').hidden = false;
+}
+$('tmnew').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const n = cleanTagName($('tmname').value);
+  if (!n) return;
+  if (tagNamed(n, false)) { toast(`There’s already a tag called “${n}”.`); return; }
+  tagNamed(n, true);
+  $('tmname').value = '';
+  fillTagManager(); renderLibrary();
+});
+$('tmdone').addEventListener('click', () => { $('tagmgr').hidden = true; });
+function closePanels() { document.querySelectorAll('#fontpanel, .panel').forEach((p) => { p.hidden = true; }); }
 
 /* ================= song view ================= */
 let current = null;
@@ -672,6 +999,7 @@ function renderSong() {
   if (s.key) addMeta('Key', currentKey(s));
   if (meta.capo && meta.capo !== '0') addMeta('Capo', meta.capo);
   if (meta.tempo) addMeta('Tempo', meta.tempo);
+  renderSongTags();
 
   $('keyname').textContent = s.key ? currentKey(s) : 'Key';
   $('tamount').textContent = by === 0 ? 'original' : (by > 0 ? '+' : '−') + Math.abs(by) + (Math.abs(by) === 1 ? ' step' : ' steps');
@@ -769,7 +1097,7 @@ function route() {
   const m = location.hash.match(/^#song=(.+)$/);
   const s = m && byId(decodeURIComponent(m[1]));
   closeMenu();
-  $('fontpanel').hidden = true;
+  closePanels();
   setScrolling(false);
   if (s) {
     current = s;
@@ -810,7 +1138,7 @@ function closeMenu() { $('menu').hidden = true; }
 document.addEventListener('pointerdown', (e) => {
   if (!$('menu').hidden && !$('menu').contains(e.target) && !e.target.closest('#libmore,#songmore')) closeMenu();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); closePanels(); } });
 let toastTimer;
 function toast(msg) {
   const t = $('toast');
@@ -832,6 +1160,7 @@ document.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('clic
 }));
 $('libmore').addEventListener('click', (e) => openMenu(e.currentTarget, [
   { label: 'Back up all songs (.zip)', run: exportAll },
+  { label: 'Edit tags…', run: openTagManager },
   { label: 'Appearance: ' + { auto: 'match iPad', light: 'light', dark: 'dark' }[settings.theme], run: () => {
     settings.theme = { auto: 'light', light: 'dark', dark: 'auto' }[settings.theme];
     saveSettings(); applyTheme();
@@ -889,7 +1218,8 @@ function openFonts() {
 $('fpdone').addEventListener('click', () => { $('fontpanel').hidden = true; });
 
 $('songmore').addEventListener('click', (e) => openMenu(e.currentTarget, [
-  { label: 'Fonts…', run: openFonts },
+  { label: 'Tags…', run: openSongTags },
+  { label: 'Fonts…', run: () => { closePanels(); openFonts(); } },
   { label: 'Share this song (.cho)', run: () => { const f = songToFile(current); saveFile(new Blob([f.text], { type: 'text/plain' }), f.name); } },
   { label: 'Delete this song…', danger: true, run: async () => {
     if (!confirm(`Delete “${current.title}” from this iPad?`)) return;
@@ -924,7 +1254,11 @@ const EXAMPLE = `{title: Porch Light Waltz}
 /* ================= start ================= */
 (async () => {
   try {
-    await loadSongs();
+    await loadSnapshot();
+    songs = await dbAll();
+    const tagged = songs.filter(applyStreamerTags);   // songs already on the iPad get the songlist's tags
+    if (tagged.length) await dbPut(tagged);
+    renderLibrary();
     if (/[?&]demo/.test(location.search) && !songs.length) {
       await importFiles([new File([EXAMPLE], 'Example.cho', { type: 'text/plain' })]);
       location.hash = '#song=' + encodeURIComponent(songs[0].id);
