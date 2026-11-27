@@ -1,7 +1,7 @@
 // Keeps the songbook working with no internet. Songs themselves live in the
 // iPad's on-device storage (IndexedDB), not here. Bump VERSION after editing
 // index.html so iPads pick up the new copy.
-const VERSION = 'songbook-v4';
+const VERSION = 'songbook-v5';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png', './streamer-tags.json'];
 
 self.addEventListener('install', (e) => {
