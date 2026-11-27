@@ -22,9 +22,9 @@
     --accent: #2F5D50;
     --accent-ink: #FFFFFF;
     --raised: #F8FAF7;
-    --lyric: "Charter", "Iowan Old Style", "Palatino", Georgia, serif;
-    --ui: "Avenir Next", "Avenir", "Segoe UI", system-ui, sans-serif;
-    --chordface: "Avenir Next Condensed", "Avenir Next", "Arial Narrow", "Segoe UI", sans-serif;
+    --lyric: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --ui: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --chordface: "Helvetica Neue", Helvetica, Arial, sans-serif;
     --size: 20px;
     color-scheme: light;
   }
@@ -373,10 +373,12 @@ document.addEventListener('touchend', (e) => {
 
 /* ================= settings ================= */
 const settings = Object.assign(
-  { size: 20, two: false, speed: 3, sort: 'title', theme: 'auto', lyricFont: 'Charter', chordFont: 'Avenir Next Condensed' },
+  { size: 20, two: false, speed: 3, sort: 'title', theme: 'auto', lyricFont: 'Helvetica Neue', chordFont: 'Helvetica Neue' },
   JSON.parse(localStorage.getItem('songbook.settings') || '{}')
 );
 const saveSettings = () => localStorage.setItem('songbook.settings', JSON.stringify(settings));
+// Helvetica became the default for everything (Sabrina reads it best). Switch once, even if another font was picked before.
+if (settings.fontDefault !== 'helvetica') { settings.lyricFont = settings.chordFont = 'Helvetica Neue'; settings.fontDefault = 'helvetica'; saveSettings(); }
 function applyTheme() {
   if (settings.theme === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', settings.theme);
@@ -385,22 +387,22 @@ applyTheme();
 
 /* Fonts built into iPadOS (the fallbacks after them are for previewing on other computers). */
 const LYRIC_FONTS = [
+  { name: 'Helvetica Neue', css: '"Helvetica Neue", Helvetica, Arial, sans-serif' },
   { name: 'Charter', css: '"Charter", "Iowan Old Style", Georgia, serif' },
   { name: 'Georgia', css: 'Georgia, serif' },
   { name: 'Palatino', css: '"Palatino", "Palatino Linotype", "Book Antiqua", serif' },
   { name: 'Iowan Old Style', css: '"Iowan Old Style", "Palatino Linotype", Georgia, serif' },
   { name: 'Baskerville', css: '"Baskerville", "Baskerville Old Face", Georgia, serif' },
   { name: 'Avenir Next', css: '"Avenir Next", "Avenir", "Segoe UI", sans-serif' },
-  { name: 'Helvetica Neue', css: '"Helvetica Neue", Helvetica, Arial, sans-serif' },
   { name: 'Gill Sans', css: '"Gill Sans", "Gill Sans MT", sans-serif' },
   { name: 'Verdana', css: 'Verdana, sans-serif' },
   { name: 'American Typewriter', css: '"American Typewriter", "Courier New", serif' },
   { name: 'Menlo', css: 'Menlo, "SF Mono", Consolas, monospace' },
 ];
 const CHORD_FONTS = [
+  { name: 'Helvetica Neue', css: '"Helvetica Neue", Helvetica, Arial, sans-serif' },
   { name: 'Avenir Next Condensed', css: '"Avenir Next Condensed", "Avenir Next", "Arial Narrow", sans-serif' },
   { name: 'Avenir Next', css: '"Avenir Next", "Avenir", "Segoe UI", sans-serif' },
-  { name: 'Helvetica Neue', css: '"Helvetica Neue", Helvetica, Arial, sans-serif' },
   { name: 'Futura', css: '"Futura", "Century Gothic", sans-serif' },
   { name: 'Gill Sans', css: '"Gill Sans", "Gill Sans MT", sans-serif' },
   { name: 'Georgia', css: 'Georgia, serif' },
@@ -552,9 +554,11 @@ function songFromText(text, filename) {
     id, title, artist,
     key: meta.key || firstChord(items) || '',
     type: meta.x_ug_type || '',
-    text: String(text).replace(/^\s*\{\s*(transpose|x_tags)\s*:[^}]*\}\s*\n?/gim, ''),
-    transpose: parseInt(meta.transpose, 10) || 0,
-    acc: 'auto',
+    text: String(text).replace(/^\s*\{\s*(transpose|x_tags|x_acc)\s*:[^}]*\}\s*\n?/gim, ''),
+    transpose: normTranspose(parseInt(meta.transpose, 10)),
+    acc: /^(sharp|flat)$/.test(meta.x_acc) ? meta.x_acc : 'auto',
+    // A file that states its transpose (a Songbook backup, or the newer collector) already has her key.
+    ugTr: 'transpose' in meta,
     added: Date.now(),
     tags: [],
     // Tag names saved in a backup ({x_tags: 70s | DANCE!}); undefined when the file has none.
@@ -579,6 +583,28 @@ function tagNamed(name, create) {
   return t;
 }
 const filter = new Set();   // selected tag ids, plus 'untagged'
+
+/* ---- her saved transpose from Ultimate Guitar (ug-transpose.json in the collector's zip) ---- */
+// UG keeps a transpose (and sharps/flats) for each tab on her account. The collector puts
+// them in every zip as { songs: { tabId: [transpose, flats] } }. Each song takes it once;
+// after that, changes made in Songbook win. A song already transposed in Songbook keeps it.
+const TR_FILE = 'ug-transpose.json';
+function normTranspose(n) {
+  n = ((((n | 0) % 12) + 12) % 12);
+  return n > 6 ? n - 12 : n;   // same range as the − / + buttons: -5..+6
+}
+function parseUgTranspose(text) {
+  try { const j = JSON.parse(text); return j && typeof j.songs === 'object' ? j.songs : null; } catch (e) { return null; }
+}
+function applyUgTranspose(s, map) {
+  if (!map || s.ugTr || !/^ug-/.test(s.id)) return false;
+  const v = map[s.id.slice(3)];
+  if (!v) return false;   // not in this copy; a later copy may have it
+  if (!s.transpose) s.transpose = normTranspose(v[0]);
+  if (v[1] && (s.acc || 'auto') === 'auto') s.acc = 'flat';
+  s.ugTr = true;
+  return true;
+}
 
 /* ---- tags from Sabrina's Streamer Songlist (streamer-tags.json) ---- */
 let snapshot = null, sslIndex = null;
@@ -724,21 +750,24 @@ async function importFiles(fileList) {
   const texts = [];
   for (const f of fileList) {
     try {
-      if (/\.zip$/i.test(f.name)) texts.push(...(await readZip(await f.arrayBuffer())).filter((e) => SONG_EXT.test(e.name) || e.name === TAGS_FILE));
+      if (/\.zip$/i.test(f.name)) texts.push(...(await readZip(await f.arrayBuffer())).filter((e) => SONG_EXT.test(e.name) || e.name === TAGS_FILE || e.name === TR_FILE));
+      else if (f.name === TR_FILE) texts.push({ name: f.name, text: await f.text() });
       else if (SONG_EXT.test(f.name) || f.type.startsWith('text/')) texts.push({ name: f.name, text: await f.text() });
     } catch (e) { console.warn(f.name, e); }
   }
   const tagList = texts.find((t) => t.name === TAGS_FILE);
   if (tagList) restoreTagList(tagList.text);
+  const trEntry = texts.find((t) => t.name === TR_FILE);
+  const trMap = trEntry ? parseUgTranspose(trEntry.text) : null;
   let added = 0, updated = 0;
   const batch = [];
   for (const { name, text } of texts) {
-    if (name === TAGS_FILE) continue;
+    if (name === TAGS_FILE || name === TR_FILE) continue;
     const s = songFromText(text, name);
     if (!s) continue;
     const old = batch.find((b) => b.id === s.id) || byId(s.id);
     if (old) {
-      s.transpose = old.transpose; s.acc = old.acc; s.added = old.added;
+      s.transpose = old.transpose; s.acc = old.acc; s.added = old.added; s.ugTr = s.ugTr || old.ugTr;
       s.tags = old.tags || []; s.sslTags = old.sslTags; s.sslChecked = old.sslChecked;
       updated++;
     } else added++;
@@ -754,17 +783,31 @@ async function importFiles(fileList) {
     const i = batch.findIndex((b) => b.id === s.id);
     if (i >= 0) batch[i] = s; else batch.push(s);
   }
+  // Her UG transposes reach the songs in this file and the ones already on the iPad.
+  let transposed = 0;
+  if (trMap) {
+    for (const s of batch) if (applyUgTranspose(s, trMap) && (s.transpose || s.acc === 'flat')) transposed++;
+    const inBatch = new Set(batch.map((s) => s.id));
+    for (const s of songs) {
+      if (inBatch.has(s.id) || !applyUgTranspose(s, trMap)) continue;
+      batch.push(s);
+      if (s.transpose || s.acc === 'flat') transposed++;
+    }
+  }
+  const trNote = transposed ? `${transposed} song${transposed === 1 ? '' : 's'} set to her UG transpose` : '';
   if (!batch.length) {
     if (tagList) { renderLibrary(); toast('Tags restored'); return; }
+    if (trMap) { toast('No new transposes: every song already has one.'); return; }
     toast('No songs found in that file. Choose a .zip or .cho file.'); return;
   }
   await dbPut(batch);
   await loadSongs();
-  toast(`Imported ${added} new song${added === 1 ? '' : 's'}` + (updated ? `, updated ${updated}` : ''));
+  toast(added || updated ? `Imported ${added} new song${added === 1 ? '' : 's'}` + (updated ? `, updated ${updated}` : '') + (trNote ? `. ${trNote}` : '') : (trNote || 'Transposes checked'));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 }
 function songToFile(s) {
-  const extra = `{x_tags: ${songTags(s).map((id) => tagById(id).name).join(' | ')}}\n` + (s.transpose ? `{transpose: ${s.transpose}}\n` : '');
+  const extra = `{x_tags: ${songTags(s).map((id) => tagById(id).name).join(' | ')}}\n` + `{transpose: ${s.transpose || 0}}\n` +
+    (s.acc && s.acc !== 'auto' ? `{x_acc: ${s.acc}}\n` : '');
   const titleLine = /(\{\s*(?:title|t)\s*:[^}]*\}[ \t]*\r?\n)/i;
   const text = titleLine.test(s.text) ? s.text.replace(titleLine, `$1${extra}`) : extra + s.text;
   const safe = (x) => String(x || '').replace(/[\\/:*?"<>|]+/g, '').trim();
