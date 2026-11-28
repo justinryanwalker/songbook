@@ -81,16 +81,57 @@
   .btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
   /* ---------- library ---------- */
-  #library { max-width: 860px; margin: 0 auto; padding: 28px 24px 80px; }
-  .lib-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  .lib-head h1 { font: 700 44px/1 var(--lyric); letter-spacing: -0.5px; margin: 0; }
-  .lib-head p { margin: 6px 0 0; color: var(--muted); }
-  .lib-actions { display: flex; gap: 8px; }
-  .lib-tools { display: flex; gap: 10px; margin: 24px 0 8px; }
+  #library { max-width: 860px; margin: 0 auto; padding: 4px 24px 80px; }
+  .lib-actions { display: flex; gap: 8px; margin-left: auto; }
+  .pin-row2 { display: flex; align-items: flex-end; gap: 12px; }
+  .pin-row2 .chips { flex: 1; min-width: 0; }
+  #count { margin: 0 0 14px; color: var(--muted); font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #count:empty { display: none; }
+  .lib-tools { display: flex; gap: 10px; margin: 0 0 8px; }
+  /* Search, sort and tag filters stay pinned at the top while the list scrolls */
+  .lib-pin {
+    position: sticky; top: 0; z-index: 5; background: var(--bg);
+    margin: 12px -4px 0; padding: 12px 4px 2px; border-bottom: 1px solid transparent;
+  }
+  .lib-pin.stuck { border-bottom-color: var(--rule); }
+  .lib-pin .chips { margin-bottom: 8px; }
+  .search-wrap { flex: 1; position: relative; display: flex; }
   #search {
-    flex: 1; min-height: 46px; padding: 0 14px; border-radius: 10px;
+    flex: 1; min-width: 0; min-height: 46px; padding: 0 50px 0 14px; border-radius: 10px;
     border: 1px solid var(--rule); background: var(--raised); font-size: 17px;
   }
+  #search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+  #searchclear {
+    position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+    width: 44px; height: 44px; border: 0; background: none; padding: 0; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #searchclear span {
+    width: 24px; height: 24px; border-radius: 50%; background: var(--muted); color: var(--bg);
+    display: flex; align-items: center; justify-content: center; font: 700 15px/1 var(--ui);
+  }
+
+  /* A–Z quick jump on the right edge, like phone contacts */
+  #jump {
+    position: fixed; z-index: 4; top: 180px; bottom: calc(env(safe-area-inset-bottom) + 12px);
+    right: calc(env(safe-area-inset-right) + 2px);
+    display: flex; flex-direction: column; width: 36px; padding: 4px 0;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+  }
+  #jump, #jump * { touch-action: none; }
+  #jump b {
+    flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center;
+    font: 700 13px/1 var(--ui); color: var(--accent); cursor: pointer;
+  }
+  #jump b.off { color: var(--muted); opacity: 0.4; }
+  #jumpbubble {
+    position: fixed; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 96px; height: 96px; border-radius: 20px; background: var(--accent); color: var(--accent-ink);
+    display: flex; align-items: center; justify-content: center; font: 700 52px/1 var(--ui);
+    pointer-events: none; opacity: 0; transition: opacity 0.25s;
+  }
+  #jumpbubble.show { opacity: 0.92; transition: none; }
+  @media (max-width: 940px) { #library.has-jump { padding-right: 48px; } }
   .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
   .seg button { appearance: none; border: 0; background: var(--raised); min-height: 44px; padding: 0 14px; font-weight: 600; cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--rule); }
@@ -235,8 +276,9 @@
   #toast.show { opacity: 1; }
 
   @media (max-width: 600px) {
-    #library { padding: 20px 16px 80px; }
-    .lib-head h1 { font-size: 36px; }
+    #library { padding: 2px 16px 80px; }
+    .lib-tools { flex-wrap: wrap; }
+    .search-wrap { flex-basis: 100%; }
     #sheet { padding: 20px 16px 45vh; }
     #body.two { column-count: 1; }
   }
@@ -246,10 +288,15 @@
 <body>
 
 <section id="library" hidden>
-  <div class="lib-head">
-    <div>
-      <h1>Songbook</h1>
-      <p id="count"></p>
+  <div class="lib-pin" id="pin">
+  <div class="lib-tools">
+    <div class="search-wrap" id="searchbox">
+      <input id="search" type="search" placeholder="Search titles and artists" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button id="searchclear" type="button" aria-label="Clear search" hidden><span>✕</span></button>
+    </div>
+    <div class="seg" id="sortby" role="group" aria-label="Sort by">
+      <button data-sort="title" aria-pressed="true">Title</button>
+      <button data-sort="artist" aria-pressed="false">Artist</button>
     </div>
     <div class="lib-actions">
       <label class="btn primary" for="file">Import songs</label>
@@ -258,15 +305,14 @@
       <button class="btn icon" id="libmore" aria-label="More options">•••</button>
     </div>
   </div>
-  <div class="lib-tools" id="tools">
-    <input id="search" type="search" placeholder="Search titles and artists" autocomplete="off" autocorrect="off" spellcheck="false">
-    <div class="seg" role="group" aria-label="Sort by">
-      <button data-sort="title" aria-pressed="true">Title</button>
-      <button data-sort="artist" aria-pressed="false">Artist</button>
-    </div>
+  <div class="pin-row2">
+    <div class="chips" id="filters" role="group" aria-label="Filter by tag"></div>
+    <p id="count"></p>
   </div>
-  <div class="chips" id="filters" role="group" aria-label="Filter by tag"></div>
+  </div>
   <ol id="list"></ol>
+  <nav id="jump" aria-label="Jump to letter" hidden></nav>
+  <div id="jumpbubble" aria-hidden="true"></div>
   <div id="empty" hidden>
     <h2>Your songbook is empty</h2>
     <p>Tap <b>Import songs</b> and choose the .zip file of your favorites (or any ChordPro .cho files) from the Files app. Songs stay on this iPad and work without internet.</p>
@@ -851,7 +897,7 @@ function renderLibrary() {
   list.textContent = '';
   $('count').textContent = songs.length ? `${songs.length} song${songs.length === 1 ? '' : 's'}` : '';
   $('empty').hidden = songs.length > 0;
-  $('tools').hidden = songs.length === 0;
+  $('searchbox').hidden = $('sortby').hidden = songs.length === 0;
   document.querySelectorAll('[data-sort]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sort === settings.sort)));
 
   for (const f of [...filter]) if (f !== 'untagged' && !tagById(f)) filter.delete(f);
@@ -876,17 +922,21 @@ function renderLibrary() {
       ? `No songs match “${$('search').value.trim()}”` + (filter.size ? ' with the tags you picked.' : '.')
       : 'No songs have the tags you picked yet. Open a song and tap + Tags to add one.';
     list.appendChild(li);
+    renderJump(new Set());
     return;
   }
   let group = null;
+  const letters = new Set();
   const frag = document.createDocumentFragment();
   for (const s of shown) {
-    const g = byArtist ? (s.artist || 'Unknown artist') : (sortKey(s.title)[0] || '#').toUpperCase().replace(/[^A-Z]/, '#');
+    const g = byArtist ? (s.artist || 'Unknown artist') : letterOf(s.title);
     if (g !== group) {
       group = g;
       const h = document.createElement('li');
       h.className = 'letter';
       h.textContent = g;
+      const L = letterOf(byArtist ? s.artist : s.title);
+      if (!letters.has(L)) { letters.add(L); h.dataset.jump = L; }
       frag.appendChild(h);
     }
     const li = document.createElement('li');
@@ -904,7 +954,81 @@ function renderLibrary() {
     frag.appendChild(li);
   }
   list.appendChild(frag);
+  renderJump(letters);
 }
+
+// First letter for grouping and the A–Z strip: "The", "A", "An" ignored, accents dropped, digits and symbols go under #.
+function letterOf(s) {
+  const c = sortKey(s).normalize('NFD').charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : '#';
+}
+
+/* ---------- A–Z quick jump strip ---------- */
+const JUMP_LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+function renderJump(letters) {
+  const nav = $('jump');
+  const show = letters.size > 1;
+  nav.hidden = !show;
+  $('library').classList.toggle('has-jump', show);
+  if (!show) return;
+  if (!nav.children.length) {
+    for (const L of JUMP_LETTERS) { const b = document.createElement('b'); b.textContent = L; b.dataset.l = L; nav.appendChild(b); }
+  }
+  for (const b of nav.children) b.classList.toggle('off', !letters.has(b.dataset.l));
+  placeJump();
+}
+// Keep the strip just below the pinned search area.
+function placeJump() {
+  const nav = $('jump');
+  if (nav.hidden) return;
+  const r = $('pin').getBoundingClientRect();
+  $('pin').classList.toggle('stuck', r.top <= 0 && window.scrollY > 0);
+  nav.style.top = Math.max(r.bottom, 0) + 6 + 'px';
+}
+function jumpTo(L) {
+  const heads = [...$('list').querySelectorAll('[data-jump]')];
+  if (!heads.length) return;
+  // A greyed letter goes to the next letter that has songs (or the last one).
+  const i = JUMP_LETTERS.indexOf(L);
+  const target = heads.find((h) => JUMP_LETTERS.indexOf(h.dataset.jump) >= i) || heads[heads.length - 1];
+  const pinH = $('pin').offsetHeight;
+  window.scrollTo(0, Math.max(0, target.getBoundingClientRect().top + window.scrollY - pinH));
+  placeJump();
+  const bub = $('jumpbubble');
+  bub.textContent = L;
+  bub.classList.add('show');
+}
+let jumpActive = false, jumpLast = null;
+function jumpAt(x, y) {
+  const nav = $('jump');
+  const r = nav.getBoundingClientRect();
+  const kids = nav.children;
+  const idx = Math.min(kids.length - 1, Math.max(0, Math.floor((y - r.top - 4) / ((r.height - 8) / kids.length))));
+  const L = kids[idx].dataset.l;
+  if (L !== jumpLast) { jumpLast = L; jumpTo(L); }
+}
+function jumpEnd() {
+  if (!jumpActive) return;
+  jumpActive = false; jumpLast = null;
+  $('jumpbubble').classList.remove('show');
+}
+$('jump').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  jumpActive = true;
+  try { $('jump').setPointerCapture(e.pointerId); } catch (_) {}
+  jumpAt(e.clientX, e.clientY);
+});
+$('jump').addEventListener('pointermove', (e) => { if (jumpActive) { e.preventDefault(); jumpAt(e.clientX, e.clientY); } });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => $('jump').addEventListener(t, jumpEnd));
+// Older iPads: stop the page from scrolling while a finger slides down the strip.
+$('jump').addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+let placeQueued = false;
+window.addEventListener('scroll', () => {
+  if (placeQueued) return;
+  placeQueued = true;
+  requestAnimationFrame(() => { placeQueued = false; placeJump(); });
+}, { passive: true });
+window.addEventListener('resize', placeJump);
 
 function chip(label, count, pressed, onclick, quiet) {
   const b = document.createElement('button');
@@ -1217,7 +1341,18 @@ $('file').addEventListener('change', async (e) => {
   e.target.value = '';
   if (files.length) { toast('Importing…'); await importFiles(files); }
 });
-$('search').addEventListener('input', renderLibrary);
+const syncClear = () => { $('searchclear').hidden = !$('search').value; };
+// Typing starts the results at the top, just under the pinned search.
+$('search').addEventListener('input', () => { syncClear(); renderLibrary(); window.scrollTo(0, 0); });
+// The X empties the search and keeps the keyboard up for the next one.
+$('searchclear').addEventListener('mousedown', (e) => e.preventDefault());
+$('searchclear').addEventListener('touchend', (e) => { e.preventDefault(); $('searchclear').click(); });
+$('searchclear').addEventListener('click', () => {
+  $('search').value = '';
+  syncClear();
+  renderLibrary();
+  $('search').focus();
+});
 document.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => {
   settings.sort = b.dataset.sort; saveSettings(); renderLibrary();
 }));
