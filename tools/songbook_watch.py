@@ -92,8 +92,7 @@ def find_and_raise():
             trigger = m
             break
     if not trigger:
-        print("no trigger email found")
-        return False
+        return False   # silent no-op (scheduler-friendly: empty stdout = nothing to report)
 
     print(f"trigger found: {trigger.get('date','')} | {trigger.get('subject','')}")
     ok = raise_signal()
@@ -112,7 +111,9 @@ def main():
     save_cache(c)
 
     if args.once:
-        print("SIGNAL RAISED" if find_and_raise() else "no action")
+        if find_and_raise():
+            print("SIGNAL RAISED")
+        # else silent (empty stdout = nothing to report)
         return
 
     while True:
