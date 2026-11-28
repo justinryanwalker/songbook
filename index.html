@@ -636,6 +636,9 @@ function songFromText(text, filename) {
     acc: /^(sharp|flat)$/.test(meta.x_acc) ? meta.x_acc : 'auto',
     // A file that states its transpose (a Songbook backup, or the newer collector) already has her key.
     ugTr: 'transpose' in meta,
+    // Release year and genre the collector looked up (iTunes or MusicBrainz), if any.
+    year: parseInt(meta.x_year, 10) || 0,
+    genre: meta.x_genre || '',
     added: Date.now(),
     tags: [],
     // Tag names saved in a backup ({x_tags: 70s | DANCE!}); undefined when the file has none.
@@ -859,6 +862,7 @@ async function importFiles(fileList) {
     }
     delete s.tagNames;
     applyStreamerTags(s);
+    if (!old) applyYearTags(s);   // a brand-new song gets its decade (and 🌵 / 🎄) from the looked-up year
     const i = batch.findIndex((b) => b.id === s.id);
     if (i >= 0) batch[i] = s; else batch.push(s);
   }
@@ -1642,6 +1646,21 @@ function decadeTag(name) {
     if (at >= 0) { tags.splice(tags.indexOf(t), 1); tags.splice(at + 1, 0, t); saveTags(); }
   }
   return t;
+}
+// New songs from the collector carry {x_year} and {x_genre}. The decade is added unless the
+// song already has one (from the Streamer Songlist); iTunes' Country and Holiday genres add 🌵 and 🎄.
+const isDecade = (name) => /^\d{2,4}s$/.test(name);
+function decadeName(year) {
+  const d = Math.floor(year / 10) * 10;
+  return d >= 2000 ? d + 's' : String(d % 100).padStart(2, '0') + 's';
+}
+function themeTag(ssl, name) { return tags.find((t) => t.ssl === ssl) || tagNamed(name, true); }
+function applyYearTags(s) {
+  const add = [];
+  if (s.year && !songTags(s).some((id) => isDecade(tagById(id).name))) add.push(decadeTag(decadeName(s.year)));
+  if (/country/i.test(s.genre)) add.push(themeTag(53896, '🌵'));
+  if (/holiday|christmas/i.test(s.genre)) add.push(themeTag(11744, '🎄'));
+  if (add.length) s.tags = [...new Set([...(s.tags || []), ...add.map((t) => t.id)])];
 }
 async function applyDecadeTags() {
   const d = await loadDecadeTags();
