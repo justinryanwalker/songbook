@@ -943,7 +943,9 @@ function renderLibrary() {
   const tagOk = (s) => {
     if (!filter.size) return true;
     const st = songTags(s);
-    return st.some((id) => filter.has(id)) || (filter.has('untagged') && !st.length);
+    // Every selected tag must be on the song: 90s + 🌵 shows only songs with both.
+    // ? (no tags) can't combine with a tag, so picking both shows nothing.
+    return [...filter].every((f) => (f === 'untagged' ? !st.length : st.includes(f)));
   };
   // While searching, the best matches come first: names starting with what she typed
   // ("The" ignored), then a word inside starting with it, then matches in the middle of a word.
@@ -968,7 +970,7 @@ function renderLibrary() {
     const li = document.createElement('li');
     li.className = 'none';
     li.textContent = !q
-      ? 'No songs have the tags you picked yet. Open a song and tap + Tags to add one.'
+      ? (filter.size > 1 ? 'No songs have all the tags you picked. Tap a tag again to take it out of the filter.' : 'No songs have this tag yet. Open a song and tap + Tags to add one.')
       : other.length
         ? `No ${byArtist ? 'artists' : 'song titles'} match “${raw}”${tagsNote}.`
         : `No artists or song titles match “${raw}”${tagsNote}.`;
@@ -1144,7 +1146,7 @@ function chip(label, count, pressed, onclick, quiet) {
   b.onclick = onclick;
   return b;
 }
-// Filter buttons: tapping several shows songs with any of those tags.
+// Filter buttons: tapping several shows only songs that have all of those tags.
 function renderFilters() {
   const box = $('filters');
   box.textContent = '';
