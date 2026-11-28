@@ -880,6 +880,8 @@ async function importFiles(fileList) {
     toast('No songs found in that file. Choose a .zip or .cho file.'); return;
   }
   await dbPut(batch);
+  songs = await dbAll();
+  await applyDecadeTags();
   await loadSongs();
   toast(added || updated ? `Imported ${added} new song${added === 1 ? '' : 's'}` + (updated ? `, updated ${updated}` : '') + (trNote ? `. ${trNote}` : '') : (trNote || 'Transposes checked'));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
@@ -1612,6 +1614,50 @@ async function tidyTags() {
   saveTags(); saveSettings();
 }
 
+/* ---- decade (and 🎄 🪄 🏴‍☠️ 🌵) tags for songs that had none (decade-tags.json) ---- */
+// Looked up once by release year of the version on her favorite. Only a song with no tags
+// at all gets them, and each song is checked once per version of the file, so tags she
+// changes by hand afterwards are left alone.
+let decadeData;
+async function loadDecadeTags() {
+  if (decadeData !== undefined) return decadeData;
+  decadeData = null;
+  try {
+    const r = await fetch('decade-tags.json', { cache: 'no-cache' });
+    if (r.ok) { const d = await r.json(); if (d && d.songs && d.version) decadeData = d; }
+  } catch (e) { /* offline: try again next time */ decadeData = undefined; }
+  return decadeData;
+}
+function decadeTag(name) {
+  let t = tagNamed(name, false);
+  if (t) return t;
+  t = tagNamed(name, true);
+  // A new decade (like 2020s) goes right after the latest decade button.
+  const m = /^(\d+)s$/.exec(name);
+  if (m) {
+    const year = (n) => { const x = /^(\d+)s$/.exec(n); if (!x) return null; const v = +x[1]; return v < 100 ? 1900 + v : v; };
+    const mine = year(name);
+    let at = -1;
+    tags.forEach((x, i) => { const y = year(x.name); if (x !== t && y !== null && y < mine) at = i; });
+    if (at >= 0) { tags.splice(tags.indexOf(t), 1); tags.splice(at + 1, 0, t); saveTags(); }
+  }
+  return t;
+}
+async function applyDecadeTags() {
+  const d = await loadDecadeTags();
+  if (!d) return;
+  const changed = [];
+  for (const s of songs) {
+    if (s.decadeChecked === d.version) continue;
+    s.decadeChecked = d.version;
+    changed.push(s);
+    const names = /^ug-/.test(s.id) && d.songs[s.id.slice(3)];
+    if (!names || songTags(s).length) continue;
+    s.tags = [...new Set([...(s.tags || []), ...names.map((n) => decadeTag(n).id)])];
+  }
+  if (changed.length) await dbPut(changed);
+}
+
 /* ================= start ================= */
 (async () => {
   try {
@@ -1620,6 +1666,7 @@ async function tidyTags() {
     await tidyTags();
     const tagged = songs.filter(applyStreamerTags);   // songs already on the iPad get the songlist's tags
     if (tagged.length) await dbPut(tagged);
+    await applyDecadeTags();                           // then decades for songs still without tags
     renderLibrary();
     if (/[?&]demo/.test(location.search) && !songs.length) {
       await importFiles([new File([EXAMPLE], 'Example.cho', { type: 'text/plain' })]);
