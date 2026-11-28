@@ -1,1 +1,6 @@
 tools/config.json
+tools/.songbook-cache.json
+songbook-signals/
+.ugsb-profile/
+songbook-zips/
+core
