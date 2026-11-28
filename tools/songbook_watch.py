@@ -61,8 +61,28 @@ def signal_exists():
         print("signal check failed:", e, file=sys.stderr)
         return False
 
+def _find_signal():
+    try:
+        hits = gapi("drive", "search",
+                    f"'{SIGNALS_FOLDER}' in parents and trashed = false",
+                    "--raw-query", "--max", "20")
+        return [h for h in hits if h.get("name") == "RUN.txt"]
+    except Exception as e:
+        print("signal check failed:", e, file=sys.stderr)
+        return []
+
 def raise_signal():
-    """Write RUN.txt into the signals folder to tell the Windows agent to go."""
+    """Write RUN.txt into the signals folder to tell the Windows agent to go.
+
+    Makes it idempotent: deletes any RUN.txt already present, then uploads one
+    fresh copy, so concurrent runs (cron tick vs manual --once) can never leave
+    more than a single signal. The Windows agent just needs to see RUN.txt once.
+    """
+    # Clear any stale/duplicate signals first so there is never more than one.
+    for h in _find_signal():
+        try: gapi("drive", "delete", h["id"])
+        except Exception as e: print("cleanup failed:", e, file=sys.stderr)
+
     fd, tmp = tempfile.mkstemp(suffix=".txt")
     try:
         os.write(fd, ("run-ug-collector\n" + datetime.now(timezone.utc).isoformat()).encode())
