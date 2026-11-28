@@ -905,25 +905,43 @@ function renderLibrary() {
   for (const f of [...filter]) if (f !== 'untagged' && !tagById(f)) filter.delete(f);
   renderFilters();
   const byArtist = settings.sort === 'artist';
-  const shown = songs
-    .filter((s) => !q || (s.title + ' ' + s.artist).toLowerCase().includes(q))
-    .filter((s) => {
-      if (!filter.size) return true;
-      const st = songTags(s);
-      return st.some((id) => filter.has(id)) || (filter.has('untagged') && !st.length);
-    })
-    .sort((a, b) => byArtist
-      ? sortKey(a.artist).localeCompare(sortKey(b.artist)) || sortKey(a.title).localeCompare(sortKey(b.title))
-      : sortKey(a.title).localeCompare(sortKey(b.title)) || sortKey(a.artist).localeCompare(sortKey(b.artist)));
+  // Search looks only in the field that's selected: artist names with Artist, song titles with Title.
+  $('search').placeholder = byArtist ? 'Search artists' : 'Search song titles';
+  const raw = $('search').value.trim();
+  const field = (s, artist) => String((artist ? s.artist : s.title) || '').toLowerCase();
+  const tagOk = (s) => {
+    if (!filter.size) return true;
+    const st = songTags(s);
+    return st.some((id) => filter.has(id)) || (filter.has('untagged') && !st.length);
+  };
+  const order = (artistFirst) => (a, b) => artistFirst
+    ? sortKey(a.artist).localeCompare(sortKey(b.artist)) || sortKey(a.title).localeCompare(sortKey(b.title))
+    : sortKey(a.title).localeCompare(sortKey(b.title)) || sortKey(a.artist).localeCompare(sortKey(b.artist));
+  const shown = songs.filter((s) => tagOk(s) && (!q || field(s, byArtist).includes(q))).sort(order(byArtist));
 
   if (songs.length && (q || filter.size)) $('count').textContent = `${shown.length} of ${songs.length} songs`;
   if (songs.length && !shown.length) {
+    // Nothing in the selected field: show matches from the other field instead.
+    const other = q ? songs.filter((s) => tagOk(s) && field(s, !byArtist).includes(q)).sort(order(!byArtist)) : [];
+    const tagsNote = filter.size ? ' with the tags you picked' : '';
     const li = document.createElement('li');
     li.className = 'none';
-    li.textContent = q
-      ? `No songs match “${$('search').value.trim()}”` + (filter.size ? ' with the tags you picked.' : '.')
-      : 'No songs have the tags you picked yet. Open a song and tap + Tags to add one.';
+    li.textContent = !q
+      ? 'No songs have the tags you picked yet. Open a song and tap + Tags to add one.'
+      : other.length
+        ? `No ${byArtist ? 'artists' : 'song titles'} match “${raw}”${tagsNote}.`
+        : `No artists or song titles match “${raw}”${tagsNote}.`;
     list.appendChild(li);
+    if (other.length) {
+      $('count').textContent = `${other.length} of ${songs.length} songs`;
+      const h = document.createElement('li');
+      h.className = 'letter';
+      h.textContent = byArtist ? `Songs with “${raw}” in the title` : `Artists matching “${raw}”`;
+      list.appendChild(h);
+      const frag = document.createDocumentFragment();
+      for (const s of other) frag.appendChild(songRow(s, true));
+      list.appendChild(frag);
+    }
     renderJump(new Set());
     return;
   }
@@ -941,22 +959,25 @@ function renderLibrary() {
       if (!letters.has(L)) { letters.add(L); h.dataset.jump = L; }
       frag.appendChild(h);
     }
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = '#song=' + encodeURIComponent(s.id);
-    const t = document.createElement('span'); t.className = 't'; t.textContent = s.title;
-    a.appendChild(t);
-    if (!byArtist && s.artist) { const ar = document.createElement('span'); ar.className = 'a'; ar.textContent = s.artist; a.appendChild(ar); }
-    if (s.type && !/chord/i.test(s.type)) { const ty = document.createElement('span'); ty.className = 'a'; ty.textContent = s.type; a.appendChild(ty); }
-    const st = songTags(s);
-    if (st.length) { const tg = document.createElement('span'); tg.className = 'tg'; tg.textContent = st.map((id) => tagById(id).name).join('  ·  '); a.appendChild(tg); }
-    const k = currentKey(s);
-    if (k) { const ke = document.createElement('span'); ke.className = 'k'; ke.textContent = k; a.appendChild(ke); }
-    li.appendChild(a);
-    frag.appendChild(li);
+    frag.appendChild(songRow(s, !byArtist));
   }
   list.appendChild(frag);
   renderJump(letters);
+}
+function songRow(s, showArtist) {
+  const li = document.createElement('li');
+  const a = document.createElement('a');
+  a.href = '#song=' + encodeURIComponent(s.id);
+  const t = document.createElement('span'); t.className = 't'; t.textContent = s.title;
+  a.appendChild(t);
+  if (showArtist && s.artist) { const ar = document.createElement('span'); ar.className = 'a'; ar.textContent = s.artist; a.appendChild(ar); }
+  if (s.type && !/chord/i.test(s.type)) { const ty = document.createElement('span'); ty.className = 'a'; ty.textContent = s.type; a.appendChild(ty); }
+  const st = songTags(s);
+  if (st.length) { const tg = document.createElement('span'); tg.className = 'tg'; tg.textContent = st.map((id) => tagById(id).name).join('  ·  '); a.appendChild(tg); }
+  const k = currentKey(s);
+  if (k) { const ke = document.createElement('span'); ke.className = 'k'; ke.textContent = k; a.appendChild(ke); }
+  li.appendChild(a);
+  return li;
 }
 
 // First letter for grouping and the A–Z strip: "The", "A", "An" ignored, accents dropped, digits and symbols go under #.
