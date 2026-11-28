@@ -1047,28 +1047,47 @@ function jumpFrame() {
     bub.classList.add('show');
     for (const b of $('jump').children) b.classList.toggle('cur', b.dataset.l === L);
   }
+  bubbleIdle();
 }
 function jumpMove(y) {
   if (!jump) return;
   jump.y = y;
   if (!jump.raf) jump.raf = requestAnimationFrame(jumpFrame);
 }
+// The big letter fades half a second after her finger lifts. As a safety net, if the
+// lift is ever missed, it also fades after 1.5 seconds with no finger movement.
+let bubbleTimer = 0;
+function hideBubble(delay) {
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => {
+    $('jumpbubble').classList.remove('show');
+    for (const b of $('jump').children) b.classList.remove('cur');
+  }, delay);
+}
+function bubbleIdle() { hideBubble(1500); }
 function jumpEnd() {
+  hideBubble(500);
   if (!jump) return;
   if (jump.raf) cancelAnimationFrame(jump.raf);
   jump = null;
-  $('jumpbubble').classList.remove('show');
-  for (const b of $('jump').children) b.classList.remove('cur');
   placeJump();
 }
 const jnav = $('jump');
 jnav.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  if (jump) jumpEnd();
   try { jnav.setPointerCapture(e.pointerId); } catch (_) {}
   jumpStart(e.clientY);
 });
-jnav.addEventListener('pointermove', (e) => { if (jump) { e.preventDefault(); jumpMove(e.clientY); } });
-['pointerup', 'pointercancel'].forEach((t) => jnav.addEventListener(t, jumpEnd));
+jnav.addEventListener('pointermove', (e) => {
+  // If a lift was missed, a finger still sliding on the strip picks the slide back up.
+  if (!jump && (e.pointerType === 'touch' || e.buttons)) jumpStart(e.clientY);
+  if (jump) { e.preventDefault(); jumpMove(e.clientY); }
+});
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => jnav.addEventListener(t, jumpEnd));
+// Belt and braces: touch lifts anywhere, and pointer lifts outside the strip, also end it.
+['touchend', 'touchcancel'].forEach((t) => jnav.addEventListener(t, jumpEnd));
+window.addEventListener('pointerup', () => { if (jump) jumpEnd(); });
 // Stop the page itself from scrolling while a finger slides down the strip.
 jnav.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 jnav.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
