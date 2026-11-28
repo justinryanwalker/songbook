@@ -945,9 +945,19 @@ function renderLibrary() {
     const st = songTags(s);
     return st.some((id) => filter.has(id)) || (filter.has('untagged') && !st.length);
   };
-  const order = (artistFirst) => (a, b) => artistFirst
+  // While searching, the best matches come first: names starting with what she typed
+  // ("The" ignored), then a word inside starting with it, then matches in the middle of a word.
+  // So "pl" lists Placebo and The Platters above Coldplay.
+  const rank = (s, artist) => {
+    if (!q) return 0;
+    const f = field(s, artist);
+    if (f.startsWith(q) || sortKey(f).startsWith(q)) return 0;
+    for (let i = f.indexOf(q); i > 0; i = f.indexOf(q, i + 1)) if (!/[\p{L}\p{N}']/u.test(f[i - 1])) return 1;
+    return 2;
+  };
+  const order = (artistFirst) => (a, b) => (rank(a, artistFirst) - rank(b, artistFirst)) || (artistFirst
     ? sortKey(a.artist).localeCompare(sortKey(b.artist)) || sortKey(a.title).localeCompare(sortKey(b.title))
-    : sortKey(a.title).localeCompare(sortKey(b.title)) || sortKey(a.artist).localeCompare(sortKey(b.artist));
+    : sortKey(a.title).localeCompare(sortKey(b.title)) || sortKey(a.artist).localeCompare(sortKey(b.artist)));
   const shown = songs.filter((s) => tagOk(s) && (!q || field(s, byArtist).includes(q))).sort(order(byArtist));
 
   if (songs.length && (q || filter.size)) $('count').textContent = `${shown.length} of ${songs.length} songs`;
@@ -1148,7 +1158,10 @@ function renderFilters() {
   }
   const toggle = (key) => () => { filter.has(key) ? filter.delete(key) : filter.add(key); renderLibrary(); };
   for (const t of tags) box.appendChild(chip(t.name, counts.get(t.id) || 0, filter.has(t.id), toggle(t.id)));
-  box.appendChild(chip('Untagged', untagged, filter.has('untagged'), toggle('untagged')));
+  // Songs with no tags yet. Labeled just "?" to keep the row short.
+  const un = chip('?', untagged, filter.has('untagged'), toggle('untagged'));
+  un.setAttribute('aria-label', 'Songs with no tags, ' + untagged);
+  box.appendChild(un);
   if (filter.size) box.appendChild(chip('Clear', null, null, () => { filter.clear(); renderLibrary(); }, true));
   box.appendChild(chip('Edit tags', null, null, openTagManager, true));
 }
@@ -1572,11 +1585,37 @@ const EXAMPLE = `{title: Porch Light Waltz}
 [G]   [C]   [D]   [G]
 `;
 
+/* ---- one-time tag tidy-up (Nov 2026): shorter names and emoji, MorBalls! retired ---- */
+// Matched by the songlist link, so it works whatever the tags are called on this iPad.
+// Runs once; renames she makes afterwards are kept.
+const TAG_RENAMES = { 26804: 'OGs', 53896: '🌵', 67432: '🎃', 79977: '💃', 80797: '🏴‍☠️', 14558: '🪄' };
+const TAG_RETIRED = [57507];   // MorBalls!
+async function tidyTags() {
+  if (settings.tagTidy === 1) return;
+  for (const t of tags) if (t.ssl && TAG_RENAMES[t.ssl]) t.name = TAG_RENAMES[t.ssl];
+  // OGs goes just before 🪄 so the emoji buttons sit together.
+  const og = tags.find((t) => t.ssl === 26804), wand = tags.find((t) => t.ssl === 14558);
+  if (og && wand) { tags.splice(tags.indexOf(og), 1); tags.splice(tags.indexOf(wand), 0, og); }
+  const retired = tags.filter((t) => TAG_RETIRED.includes(t.ssl) || (!t.ssl && /^morballs!?$/i.test(t.name)));
+  if (retired.length) {
+    const ids = new Set(retired.map((t) => t.id));
+    tags = tags.filter((t) => !ids.has(t.id));
+    const changed = songs.filter((s) => (s.tags || []).some((id) => ids.has(id)));
+    changed.forEach((s) => { s.tags = s.tags.filter((id) => !ids.has(id)); });
+    if (changed.length) await dbPut(changed);
+    ids.forEach((id) => filter.delete(id));
+  }
+  settings.sslGone = [...new Set([...(settings.sslGone || []), ...TAG_RETIRED])];
+  settings.tagTidy = 1;
+  saveTags(); saveSettings();
+}
+
 /* ================= start ================= */
 (async () => {
   try {
     await loadSnapshot();
     songs = await dbAll();
+    await tidyTags();
     const tagged = songs.filter(applyStreamerTags);   // songs already on the iPad get the songlist's tags
     if (tagged.length) await dbPut(tagged);
     renderLibrary();
