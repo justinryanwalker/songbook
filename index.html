@@ -81,7 +81,7 @@
   .btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
   /* ---------- library ---------- */
-  #library { max-width: 860px; margin: 0 auto; padding: 4px 24px 80px; }
+  #library { max-width: 860px; margin: 0 auto; padding: 0 24px 80px; }
   .lib-actions { display: flex; gap: 8px; margin-left: auto; }
   .pin-row2 { display: flex; align-items: flex-end; gap: 12px; }
   .pin-row2 .chips { flex: 1; min-width: 0; }
@@ -91,7 +91,7 @@
   /* Search, sort and tag filters stay pinned at the top while the list scrolls */
   .lib-pin {
     position: sticky; top: 0; z-index: 5; background: var(--bg);
-    margin: 12px -4px 0; padding: 12px 4px 2px; border-bottom: 1px solid transparent;
+    margin: 0 -4px; padding: 14px 4px 2px; border-bottom: 1px solid transparent;
   }
   .lib-pin.stuck { border-bottom-color: var(--rule); }
   .lib-pin .chips { margin-bottom: 8px; }
@@ -113,17 +113,19 @@
 
   /* A–Z quick jump on the right edge, like phone contacts */
   #jump {
-    position: fixed; z-index: 4; top: 180px; bottom: calc(env(safe-area-inset-bottom) + 12px);
+    position: fixed; z-index: 4; top: 180px; bottom: calc(env(safe-area-inset-bottom) + 10px);
     right: calc(env(safe-area-inset-right) + 2px);
-    display: flex; flex-direction: column; width: 36px; padding: 4px 0;
+    display: flex; flex-direction: column; width: 108px; padding: 6px 0;
+    background: color-mix(in srgb, var(--raised) 85%, transparent); border: 1px solid var(--rule); border-radius: 16px;
     touch-action: none; -webkit-user-select: none; user-select: none;
   }
   #jump, #jump * { touch-action: none; }
   #jump b {
     flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center;
-    font: 700 13px/1 var(--ui); color: var(--accent); cursor: pointer;
+    font: 700 16px/1 var(--ui); color: var(--accent); cursor: pointer;
   }
   #jump b.off { color: var(--muted); opacity: 0.4; }
+  #jump b.cur { color: var(--accent-ink); background: var(--accent); border-radius: 8px; margin: 0 10px; }
   #jumpbubble {
     position: fixed; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%);
     width: 96px; height: 96px; border-radius: 20px; background: var(--accent); color: var(--accent-ink);
@@ -131,7 +133,7 @@
     pointer-events: none; opacity: 0; transition: opacity 0.25s;
   }
   #jumpbubble.show { opacity: 0.92; transition: none; }
-  @media (max-width: 940px) { #library.has-jump { padding-right: 48px; } }
+  @media (max-width: 1100px) { #library.has-jump #list { padding-right: 96px; } }
   .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
   .seg button { appearance: none; border: 0; background: var(--raised); min-height: 44px; padding: 0 14px; font-weight: 600; cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--rule); }
@@ -276,7 +278,7 @@
   #toast.show { opacity: 1; }
 
   @media (max-width: 600px) {
-    #library { padding: 2px 16px 80px; }
+    #library { padding: 0 16px 80px; }
     .lib-tools { flex-wrap: wrap; }
     .search-wrap { flex-basis: 100%; }
     #sheet { padding: 20px 16px 45vh; }
@@ -964,7 +966,10 @@ function letterOf(s) {
 }
 
 /* ---------- A–Z quick jump strip ---------- */
+// Sliding down the strip scrolls smoothly: within each letter's band the list glides
+// from that letter's first song toward the next letter's, so it never snaps around.
 const JUMP_LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+let jump = null; // the slide in progress: { top, band, stops[], letter, y, raf }
 function renderJump(letters) {
   const nav = $('jump');
   const show = letters.size > 1;
@@ -977,57 +982,76 @@ function renderJump(letters) {
   for (const b of nav.children) b.classList.toggle('off', !letters.has(b.dataset.l));
   placeJump();
 }
-// Keep the strip just below the pinned search area.
+// The strip sits just below the pinned search area. Its position depends only on the
+// pinned area's height, never on scrolling, so it can't slide out from under a finger.
 function placeJump() {
   const nav = $('jump');
-  if (nav.hidden) return;
-  const r = $('pin').getBoundingClientRect();
-  $('pin').classList.toggle('stuck', r.top <= 0 && window.scrollY > 0);
-  nav.style.top = Math.max(r.bottom, 0) + 6 + 'px';
+  if (nav.hidden || jump) return;
+  nav.style.top = $('pin').offsetHeight + 6 + 'px';
 }
-function jumpTo(L) {
-  const heads = [...$('list').querySelectorAll('[data-jump]')];
-  if (!heads.length) return;
-  // A greyed letter goes to the next letter that has songs (or the last one).
-  const i = JUMP_LETTERS.indexOf(L);
-  const target = heads.find((h) => JUMP_LETTERS.indexOf(h.dataset.jump) >= i) || heads[heads.length - 1];
-  const pinH = $('pin').offsetHeight;
-  window.scrollTo(0, Math.max(0, target.getBoundingClientRect().top + window.scrollY - pinH));
-  placeJump();
-  const bub = $('jumpbubble');
-  bub.textContent = L;
-  bub.classList.add('show');
-}
-let jumpActive = false, jumpLast = null;
-function jumpAt(x, y) {
+function markStuck() { $('pin').classList.toggle('stuck', window.scrollY > 0); }
+
+// jump (declared above): the slide in progress, or null.
+function jumpStart(y) {
   const nav = $('jump');
   const r = nav.getBoundingClientRect();
-  const kids = nav.children;
-  const idx = Math.min(kids.length - 1, Math.max(0, Math.floor((y - r.top - 4) / ((r.height - 8) / kids.length))));
-  const L = kids[idx].dataset.l;
-  if (L !== jumpLast) { jumpLast = L; jumpTo(L); }
+  const pinH = $('pin').offsetHeight;
+  const maxY = document.documentElement.scrollHeight - window.innerHeight;
+  const heads = [...$('list').querySelectorAll('[data-jump]')];
+  const posOf = (h) => Math.min(maxY, Math.max(0, h.getBoundingClientRect().top + window.scrollY - pinH));
+  // stops[i] = where letter i starts (a greyed letter uses the next letter that has songs).
+  const stops = JUMP_LETTERS.map((L, i) => {
+    const h = heads.find((x) => JUMP_LETTERS.indexOf(x.dataset.jump) >= i);
+    return h ? posOf(h) : maxY;
+  });
+  stops.push(maxY);
+  jump = { top: r.top + 7, band: (r.height - 14) / JUMP_LETTERS.length, stops, letter: null, y, raf: 0, first: true };
+  jumpFrame();
+}
+function jumpFrame() {
+  if (!jump) return;
+  jump.raf = 0;
+  const f = Math.min(JUMP_LETTERS.length - 0.001, Math.max(0, (jump.y - jump.top) / jump.band));
+  const i = Math.floor(f);
+  // A tap lands exactly on the letter; sliding glides between letters.
+  const frac = jump.first ? 0 : f - i;
+  jump.first = false;
+  const Y = jump.stops[i] + (jump.stops[i + 1] - jump.stops[i]) * frac;
+  window.scrollTo(0, Y);
+  const L = JUMP_LETTERS[i];
+  if (L !== jump.letter) {
+    jump.letter = L;
+    const bub = $('jumpbubble');
+    bub.textContent = L;
+    bub.classList.add('show');
+    for (const b of $('jump').children) b.classList.toggle('cur', b.dataset.l === L);
+  }
+}
+function jumpMove(y) {
+  if (!jump) return;
+  jump.y = y;
+  if (!jump.raf) jump.raf = requestAnimationFrame(jumpFrame);
 }
 function jumpEnd() {
-  if (!jumpActive) return;
-  jumpActive = false; jumpLast = null;
+  if (!jump) return;
+  if (jump.raf) cancelAnimationFrame(jump.raf);
+  jump = null;
   $('jumpbubble').classList.remove('show');
+  for (const b of $('jump').children) b.classList.remove('cur');
+  placeJump();
 }
-$('jump').addEventListener('pointerdown', (e) => {
+const jnav = $('jump');
+jnav.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  jumpActive = true;
-  try { $('jump').setPointerCapture(e.pointerId); } catch (_) {}
-  jumpAt(e.clientX, e.clientY);
+  try { jnav.setPointerCapture(e.pointerId); } catch (_) {}
+  jumpStart(e.clientY);
 });
-$('jump').addEventListener('pointermove', (e) => { if (jumpActive) { e.preventDefault(); jumpAt(e.clientX, e.clientY); } });
-['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => $('jump').addEventListener(t, jumpEnd));
-// Older iPads: stop the page from scrolling while a finger slides down the strip.
-$('jump').addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
-let placeQueued = false;
-window.addEventListener('scroll', () => {
-  if (placeQueued) return;
-  placeQueued = true;
-  requestAnimationFrame(() => { placeQueued = false; placeJump(); });
-}, { passive: true });
+jnav.addEventListener('pointermove', (e) => { if (jump) { e.preventDefault(); jumpMove(e.clientY); } });
+['pointerup', 'pointercancel'].forEach((t) => jnav.addEventListener(t, jumpEnd));
+// Stop the page itself from scrolling while a finger slides down the strip.
+jnav.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+jnav.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+window.addEventListener('scroll', markStuck, { passive: true });
 window.addEventListener('resize', placeJump);
 
 function chip(label, count, pressed, onclick, quiet) {
