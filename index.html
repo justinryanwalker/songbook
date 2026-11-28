@@ -51,7 +51,7 @@
   * { box-sizing: border-box; touch-action: pan-x pan-y; }
   html { -webkit-text-size-adjust: 100%; touch-action: pan-x pan-y; }
   body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  input { -webkit-user-select: text; user-select: text; }
+  input, textarea { -webkit-user-select: text; user-select: text; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
     font: 17px/1.4 var(--ui);
@@ -263,6 +263,25 @@
     border: 1px solid var(--rule); background: var(--bg); font-size: 17px;
   }
   .hint { color: var(--muted); font-size: 14px; margin: 2px 0 8px; }
+
+  /* ---------- song editor: the song's ChordPro text, editable ---------- */
+  #editor {
+    position: fixed; inset: 0; z-index: 18; background: var(--bg);
+    display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #editor .ed-head {
+    display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+    border-bottom: 1px solid var(--rule); background: var(--raised);
+  }
+  #editor .ed-head h3 { flex: 1; margin: 0; font: 600 18px/1.2 var(--ui); text-align: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #editor .hint { margin: 10px 20px 0; max-width: 60em; }
+  #edtext {
+    flex: 1; min-height: 0; margin: 10px 16px 16px; padding: 14px 16px; resize: none;
+    border: 1px solid var(--rule); border-radius: 12px; background: var(--raised); color: var(--ink);
+    font: 18px/1.6 var(--lyric); -webkit-user-select: text; user-select: text;
+    tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
   #tmlist { list-style: none; margin: 0; padding: 0; }
   #tmlist li { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
   #tmlist small { color: var(--muted); font-size: 13px; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -394,6 +413,16 @@
     <input type="text" id="tmname" placeholder="New tag for an event" maxlength="40" autocomplete="off" aria-label="New tag name">
     <button class="btn" type="submit">Add tag</button>
   </form>
+</div>
+
+<div id="editor" hidden role="dialog" aria-labelledby="edtitle">
+  <div class="ed-head">
+    <button class="btn" id="edcancel">Cancel</button>
+    <h3 id="edtitle">Edit song</h3>
+    <button class="btn primary" id="edsave">Save</button>
+  </div>
+  <p class="hint">Delete or fix any text, then tap Save. Chords sit in [brackets] just before the word they go over. Lines in {curly brackets} hold the title, artist and section names.</p>
+  <textarea id="edtext" aria-label="Song text" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
 </div>
 
 <div id="menu" hidden role="menu"></div>
@@ -816,6 +845,8 @@ async function importFiles(fileList) {
     const old = batch.find((b) => b.id === s.id) || byId(s.id);
     if (old) {
       s.transpose = old.transpose; s.acc = old.acc; s.added = old.added; s.ugTr = s.ugTr || old.ugTr;
+      // A song she edited in Songbook keeps her edited text when the same song is imported again.
+      if (old.edited) { s.text = old.text; s.title = old.title; s.artist = old.artist; s.key = old.key; s.edited = true; }
       s.tags = old.tags || []; s.sslTags = old.sslTags; s.sslChecked = old.sslChecked;
       updated++;
     } else added++;
@@ -1217,7 +1248,7 @@ $('tmnew').addEventListener('submit', (e) => {
   fillTagManager(); renderLibrary();
 });
 $('tmdone').addEventListener('click', () => { $('tagmgr').hidden = true; });
-function closePanels() { document.querySelectorAll('#fontpanel, .panel').forEach((p) => { p.hidden = true; }); }
+function closePanels() { document.querySelectorAll('#fontpanel, .panel, #editor').forEach((p) => { p.hidden = true; }); }
 
 /* ================= song view ================= */
 let current = null;
@@ -1311,6 +1342,33 @@ function renderSong() {
   }
 }
 async function saveCurrent() { if (current) await dbPut([current]); }
+
+/* ---- edit a song's text ---- */
+function openEditor() {
+  closePanels();
+  setScrolling(false);
+  $('edtitle').textContent = 'Edit “' + current.title + '”';
+  $('edtext').value = current.text;
+  $('editor').hidden = false;
+  $('edtext').scrollTop = 0;
+}
+function closeEditor() { $('editor').hidden = true; }
+$('edcancel').addEventListener('click', () => {
+  if ($('edtext').value !== current.text && !confirm('Discard your changes to this song?')) return;
+  closeEditor();
+});
+$('edsave').addEventListener('click', async () => {
+  const text = $('edtext').value;
+  if (text === current.text) { closeEditor(); return; }
+  const s = songFromText(text, current.title);
+  if (!s) { toast('Keep at least one line of words or chords, then save.'); return; }
+  // Same song, new words: it keeps its place, key setting and tags.
+  Object.assign(current, { title: s.title, artist: s.artist, key: s.key, text: s.text, edited: true });
+  await saveCurrent();
+  closeEditor();
+  renderSong();
+  toast('Song saved');
+});
 
 /* ---- auto-scroll + keep screen awake ---- */
 let scrolling = false, lastT = 0, carry = 0, wakeLock = null;
@@ -1480,6 +1538,7 @@ function openFonts() {
 $('fpdone').addEventListener('click', () => { $('fontpanel').hidden = true; });
 
 $('songmore').addEventListener('click', (e) => openMenu(e.currentTarget, [
+  { label: 'Edit song…', run: openEditor },
   { label: 'Tags…', run: openSongTags },
   { label: 'Fonts…', run: () => { closePanels(); openFonts(); } },
   { label: 'Share this song (.cho)', run: () => { const f = songToFile(current); saveFile(new Blob([f.text], { type: 'text/plain' }), f.name); } },
